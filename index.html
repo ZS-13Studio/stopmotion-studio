@@ -708,7 +708,34 @@
             switchBtn.classList.remove('switching');
             showToast(facingMode === 'user' ? '🤳 Фронтальная камера' : '📷 Основная камера');
         }
+        // ==================== ПИПЕТКА ХРОМАКЕЯ ====================
+const sampleCanvas = document.createElement('canvas');
+sampleCanvas.width = 1;
+sampleCanvas.height = 1;
+const sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
 
+canvas.addEventListener('click', (e) => {
+    if (!chromaEnabled || !video.videoWidth) return;
+    
+    const rect = canvas.getBoundingClientRect();
+    const x = (e.clientX - rect.left) / rect.width;
+    const y = (e.clientY - rect.top) / rect.height;
+    
+    const vx = Math.round(x * video.videoWidth);
+    const vy = Math.round(y * video.videoHeight);
+    
+    sampleCtx.drawImage(video, vx, vy, 1, 1, 0, 0, 1, 1);
+    const d = sampleCtx.getImageData(0, 0, 1, 1).data;
+    
+    const hex = '#' + [d[0], d[1], d[2]]
+        .map(v => v.toString(16).padStart(2, '0'))
+        .join('');
+    
+    chromaColor = { r: d[0], g: d[1], b: d[2] };
+    document.getElementById('chromaColor').value = hex;
+    showToast('🟢 Цвет взят: ' + hex);
+    if (navigator.vibrate) navigator.vibrate(30);
+});
         // ==================== РЕНДЕР ====================
         function renderLoop() {
             animationId = requestAnimationFrame(renderLoop);
