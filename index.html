@@ -1,0 +1,1285 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="theme-color" content="#ff8c2b">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <title>Стоп-моушен студия</title>
+    <link rel="manifest" href="./manifest.json">
+    <style>
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        body {
+            font-family: system-ui, sans-serif;
+            background: #0a0a0a; color: #fff;
+            margin: 0; padding: 0; overflow: hidden;
+            height: 100vh; display: flex; flex-direction: column;
+            user-select: none;
+        }
+        
+        .topbar {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 8px 14px;
+            background: rgba(0,0,0,0.95);
+            z-index: 10;
+            border-bottom: 1px solid #1a1a1a;
+            min-height: 44px;
+            transition: transform 0.3s, opacity 0.3s;
+        }
+        .topbar.hidden { position: absolute; top: 0; left: 0; right: 0; transform: translateY(-100%); opacity: 0; }
+        
+        .title { font-size: 14px; font-weight: 600; letter-spacing: 1px; }
+        .title span { color: #ff8c2b; }
+        
+        .stats { display: flex; gap: 8px; font-size: 11px; font-family: monospace; color: #666; }
+        .stats b { color: #ff8c2b; }
+        
+        .topbar-btns { display: flex; gap: 6px; }
+        
+        .help-btn, .fullscreen-btn, .torch-btn {
+            width: 30px; height: 30px; border-radius: 50%;
+            border: 1px solid #ff8c2b; background: rgba(255,140,43,0.15);
+            color: #ff8c2b; font-size: 14px; font-weight: 700;
+            cursor: pointer; font-family: inherit;
+            display: flex; align-items: center; justify-content: center;
+        }
+        .help-btn:active, .fullscreen-btn:active, .torch-btn:active { transform: scale(0.9); }
+        .torch-btn.on { background: #ff8c2b; color: #000; box-shadow: 0 0 12px #ff8c2b; }
+        
+        .stage {
+            flex: 1; position: relative;
+            background: #000; overflow: hidden;
+            display: flex; align-items: center; justify-content: center;
+            min-height: 0;
+        }
+        #video { display: none; }
+        #canvas { max-width: 100%; max-height: 100%; display: block; background: #000; }
+        
+        .hide-toggle {
+            position: absolute; top: 12px; left: 50%;
+            transform: translateX(-50%);
+            padding: 6px 14px;
+            background: rgba(0,0,0,0.85);
+            border: 1px solid #ff8c2b;
+            color: #ff8c2b;
+            border-radius: 20px; font-size: 12px; font-weight: 600;
+            cursor: pointer; z-index: 15; font-family: inherit;
+        }
+        
+        .overlay-info { position: absolute; top: 12px; left: 12px; display: flex; gap: 6px; }
+        .info-badge { padding: 4px 10px; border-radius: 12px; font-size: 11px; font-weight: 600; background: rgba(0,0,0,0.7); border: 1px solid #333; }
+        .info-badge.green { border-color: #00ff88; color: #00ff88; }
+        .info-badge.orange { border-color: #ff8c2b; color: #ff8c2b; }
+        .info-badge.rec { background: #ff2b2b; border-color: #ff2b2b; color: #fff; }
+        .info-badge.hidden { display: none; }
+        
+        .timer-display {
+            position: absolute; top: 12px; right: 12px;
+            padding: 6px 14px; border-radius: 14px;
+            background: rgba(0,0,0,0.8); border: 1px solid #ff8c2b;
+            font-family: monospace; font-size: 18px; font-weight: 700; color: #ff8c2b;
+            display: none;
+        }
+        .timer-display.active { display: block; }
+        
+        .frame-counter {
+            position: absolute; bottom: 12px; left: 12px;
+            padding: 6px 14px; border-radius: 14px;
+            background: rgba(0,0,0,0.8);
+            font-family: monospace; font-size: 13px; color: #fff; z-index: 5;
+        }
+        .frame-counter b { color: #ff8c2b; }
+        
+        .speed-indicator {
+            position: absolute; bottom: 12px; right: 12px;
+            padding: 6px 12px; border-radius: 14px;
+            background: rgba(0,0,0,0.8); border: 1px solid #ff8c2b;
+            font-family: monospace; font-size: 12px; font-weight: 700; color: #ff8c2b;
+            z-index: 5;
+        }
+        
+        .bottombar {
+            padding: 8px 10px 12px;
+            background: rgba(0,0,0,0.95);
+            border-top: 1px solid #1a1a1a;
+            z-index: 10;
+            transition: transform 0.3s, opacity 0.3s;
+            max-height: 60vh; overflow-y: auto;
+        }
+        .bottombar.hidden {
+            position: absolute; bottom: 0; left: 0; right: 0;
+            transform: translateY(100%); opacity: 0; pointer-events: none;
+        }
+        
+        .frames-strip {
+            display: flex; gap: 4px; overflow-x: auto;
+            padding: 6px 4px; margin-bottom: 8px;
+            background: rgba(0,0,0,0.5); border-radius: 10px;
+            min-height: 60px; align-items: center;
+        }
+        .frames-strip:empty::before {
+            content: 'Кадры появятся здесь';
+            color: #444; font-size: 11px; margin: auto;
+        }
+        .frame-thumb {
+            flex-shrink: 0;
+            width: 70px; height: 70px;
+            border-radius: 6px; border: 2px solid #333;
+            object-fit: cover; cursor: pointer; background: #111;
+        }
+        .frame-thumb.active { border-color: #ff8c2b; }
+        
+        .controls-row {
+            display: flex; gap: 6px; justify-content: center;
+            align-items: center; margin-bottom: 8px;
+        }
+        
+        .ctrl-btn {
+            width: 50px; height: 50px; border-radius: 50%;
+            border: none; background: #ff8c2b; color: #000;
+            font-size: 22px; cursor: pointer;
+            display: flex; align-items: center; justify-content: center;
+            transition: transform 0.1s; font-family: inherit;
+            position: relative;
+        }
+        .ctrl-btn:active { transform: scale(0.9); }
+        .ctrl-btn.snap-btn { width: 66px; height: 66px; font-size: 28px; }
+        .ctrl-btn.secondary {
+            background: rgba(30,30,30,0.9); color: #fff;
+            border: 1px solid #333; width: 46px; height: 46px; font-size: 18px;
+        }
+        .ctrl-btn.speed-badge::after {
+            content: attr(data-speed);
+            position: absolute; bottom: -4px; right: -4px;
+            background: #ff8c2b; color: #000;
+            font-size: 9px; font-weight: 800;
+            padding: 1px 4px; border-radius: 6px;
+            min-width: 16px; text-align: center;
+        }
+        
+        .tabs-row { display: flex; gap: 4px; justify-content: center; margin-bottom: 8px; flex-wrap: wrap; }
+        .tab-small {
+            padding: 6px 12px; border: 1px solid #2a2a2a;
+            background: rgba(20,20,20,0.8); color: #888;
+            border-radius: 14px; font-size: 11px; font-weight: 600;
+            cursor: pointer; font-family: inherit;
+        }
+        .tab-small.active { background: rgba(255,140,43,0.2); border-color: #ff8c2b; color: #ff8c2b; }
+        
+        .panel { display: none; padding: 12px; background: #111; border-radius: 12px; margin-bottom: 8px; }
+        .panel.show { display: block; }
+        
+        .setting-row {
+            display: flex; align-items: center; gap: 8px;
+            margin-bottom: 10px; font-size: 12px;
+        }
+        .setting-row:last-child { margin-bottom: 0; }
+        .setting-row label { color: #888; flex: 1; text-transform: uppercase; letter-spacing: 1px; font-size: 11px; }
+        .setting-row input[type="range"] {
+            flex: 1; -webkit-appearance: none; appearance: none;
+            height: 3px; background: #2a2a2a; border-radius: 2px;
+        }
+        .setting-row input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none; appearance: none;
+            width: 16px; height: 16px; border-radius: 50%;
+            background: #ff8c2b; cursor: pointer;
+        }
+        .setting-row .val { width: 40px; text-align: right; color: #ff8c2b; font-family: monospace; font-size: 11px; }
+        .setting-row select {
+            background: #1a1a1a; border: 1px solid #333; color: #fff;
+            padding: 6px 10px; border-radius: 8px; font-size: 12px; font-family: inherit;
+        }
+        
+        .speed-btn-row {
+            display: flex; gap: 6px; justify-content: center; margin-bottom: 10px;
+        }
+        .speed-quick-btn {
+            padding: 6px 12px; border: 1px solid #333;
+            background: #1a1a1a; color: #ccc;
+            border-radius: 14px; font-size: 11px; font-weight: 600;
+            cursor: pointer; font-family: inherit;
+        }
+        .speed-quick-btn.active {
+            background: #ff8c2b; color: #000;
+            border-color: #ff8c2b;
+        }
+        
+        .toast {
+            position: fixed; bottom: 240px; left: 50%;
+            transform: translateX(-50%);
+            background: #ff8c2b; color: #000;
+            padding: 10px 20px; border-radius: 20px;
+            font-weight: 600; font-size: 13px;
+            opacity: 0; pointer-events: none;
+            transition: opacity 0.3s; z-index: 100;
+            text-align: center; max-width: 80%;
+        }
+        .toast.show { opacity: 1; }
+        
+        /* Оверлей быстрой скорости */
+        .speed-overlay {
+            position: fixed; inset: 0;
+            background: rgba(0,0,0,0.9);
+            backdrop-filter: blur(10px);
+            z-index: 150;
+            display: none;
+            align-items: center; justify-content: center;
+            flex-direction: column;
+            padding: 30px;
+        }
+        .speed-overlay.show { display: flex; }
+        .speed-overlay-title {
+            color: #ff8c2b; font-size: 16px; font-weight: 700;
+            margin-bottom: 20px; letter-spacing: 1px;
+        }
+        .speed-overlay-grid {
+            display: flex; flex-direction: column; gap: 10px;
+            width: 100%; max-width: 300px;
+        }
+        .speed-option {
+            padding: 16px 20px; border-radius: 14px;
+            background: #1a1a1a; border: 2px solid #333;
+            color: #fff; font-size: 16px; font-weight: 600;
+            cursor: pointer; font-family: inherit;
+            display: flex; justify-content: space-between;
+            align-items: center;
+            transition: all 0.15s;
+        }
+        .speed-option:active { transform: scale(0.97); }
+        .speed-option.active {
+            background: rgba(255,140,43,0.2);
+            border-color: #ff8c2b;
+            color: #ff8c2b;
+        }
+        .speed-option .fps-val {
+            font-family: monospace; font-weight: 800;
+        }
+        .speed-close {
+            margin-top: 20px; padding: 12px 30px;
+            background: transparent; border: 1px solid #444;
+            color: #888; border-radius: 12px;
+            font-size: 14px; font-weight: 600;
+            cursor: pointer; font-family: inherit;
+        }
+        
+        .modal-backdrop {
+            position: fixed; inset: 0;
+            background: rgba(0, 0, 0, 0.9);
+            backdrop-filter: blur(8px);
+            z-index: 200; display: none;
+            align-items: center; justify-content: center;
+            padding: 20px;
+        }
+        .modal-backdrop.show { display: flex; }
+        .modal {
+            background: linear-gradient(180deg, #1a1a1a 0%, #0a0a0a 100%);
+            border: 1px solid #2a2a2a;
+            border-radius: 20px;
+            max-width: 500px; width: 100%;
+            max-height: 85vh; overflow-y: auto;
+            padding: 24px;
+        }
+        .modal-title {
+            font-size: 22px; font-weight: 700;
+            text-align: center; margin-bottom: 6px;
+            background: linear-gradient(90deg, #ff8c2b, #ff2bd6);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        .modal-subtitle { text-align: center; color: #666; font-size: 13px; margin-bottom: 20px; }
+        .modal-section {
+            background: rgba(255,255,255,0.02);
+            border: 1px solid #1a1a1a;
+            border-radius: 14px; padding: 14px 16px; margin-bottom: 12px;
+        }
+        .modal-section h3 { font-size: 13px; margin: 0 0 8px; color: #ff8c2b; font-weight: 700; }
+        .modal-steps { list-style: none; padding: 0; margin: 0; }
+        .modal-steps li {
+            font-size: 13px; color: #ccc; line-height: 1.6;
+            padding-left: 22px; position: relative; margin-bottom: 5px;
+        }
+        .modal-steps li::before { content: '▸'; position: absolute; left: 6px; color: #ff8c2b; font-weight: bold; }
+        .modal-close {
+            width: 100%; padding: 14px;
+            background: linear-gradient(90deg, #ff8c2b, #ff2bd6);
+            border: none; border-radius: 14px;
+            color: #fff; font-size: 15px; font-weight: 700;
+            cursor: pointer; font-family: inherit;
+            margin-top: 8px;
+        }
+        
+        /* Подсветка экраном (когда у камеры нет фонарика) */
+        .screen-light {
+            position: fixed; inset: 0;
+            background: #ffffff;
+            z-index: 250;
+            display: none;
+        }
+        .screen-light.show { display: block; }
+        .screen-light-off {
+            position: absolute; bottom: 24px; left: 50%;
+            transform: translateX(-50%);
+            padding: 12px 28px; border-radius: 24px;
+            border: 2px solid #000;
+            background: rgba(0,0,0,0.85); color: #fff;
+            font-weight: 700; font-size: 14px;
+            cursor: pointer; font-family: inherit;
+        }
+        .screen-light-off:active { transform: translateX(-50%) scale(0.95); }
+    </style>
+</head>
+<body>
+    <div class="topbar" id="topbar">
+        <div class="title">🎬 <span>Стоп-моушен</span> студия</div>
+        <div class="stats"><span>Кадров: <b id="frameCount">0</b></span></div>
+        <div class="topbar-btns">
+            <button class="torch-btn" id="torchBtn">🔦</button>
+            <button class="fullscreen-btn" id="fullscreenBtn">⛶</button>
+            <button class="help-btn" id="helpBtn">?</button>
+        </div>
+    </div>
+
+    <div class="stage" id="stage">
+        <video id="video" playsinline autoplay muted></video>
+        <canvas id="canvas"></canvas>
+        
+        <button class="hide-toggle" id="hideToggle">🙈 Скрыть панели</button>
+        
+        <div class="overlay-info">
+            <div class="info-badge green hidden" id="chromaBadge">🟢 Хромакей</div>
+            <div class="info-badge orange hidden" id="musicBadge">🎵 Музыка</div>
+        </div>
+        <div class="timer-display" id="timerDisplay">0:00</div>
+        <div class="frame-counter">Кадр: <b id="currentFrame">—</b></div>
+        <div class="speed-indicator" id="speedIndicator">🐢 10 FPS</div>
+    </div>
+
+    <div class="bottombar" id="bottombar">
+        <div class="frames-strip" id="framesStrip"></div>
+        
+        <div class="tabs-row">
+            <button class="tab-small active" data-tab="none">🎬 Снимать</button>
+            <button class="tab-small" data-tab="timer">⏱️ Таймер</button>
+            <button class="tab-small" data-tab="chroma">🟢 Хромакей</button>
+            <button class="tab-small" data-tab="music">🎵 Музыка</button>
+            <button class="tab-small" data-tab="export">💾 Экспорт</button>
+        </div>
+        
+        <div class="panel" id="panel-timer">
+            <div class="setting-row">
+                <label>Интервал</label>
+                <input type="range" id="timerInterval" min="1" max="10" step="1" value="3">
+                <span class="val" id="timerVal">3с</span>
+            </div>
+            <button class="ctrl-btn secondary" id="autoTimerBtn" style="width:100%; height:40px; border-radius:12px; font-size:13px;">▶️ Запустить авто-съёмку</button>
+        </div>
+        
+        <div class="panel" id="panel-chroma">
+            <div class="setting-row">
+                <label style="display:flex; align-items:center; gap:8px; cursor:pointer; flex:auto;">
+                    <input type="checkbox" id="chromaEnabled" style="width:auto; accent-color:#00ff88;">
+                    <span>Включить хромакей</span>
+                </label>
+            </div>
+            <div class="setting-row">
+                <label>Цвет фона</label>
+                <input type="color" id="chromaColor" value="#00ff00" style="width:60px; height:36px;">
+            </div>
+            <div class="setting-row">
+                <label>Порог</label>
+                <input type="range" id="chromaThreshold" min="10" max="150" value="60">
+                <span class="val" id="chromaVal">60</span>
+            </div>
+            <div class="setting-row">
+                <label>Замена</label>
+                <select id="chromaBg">
+                    <option value="transparent">Прозрачный</option>
+                    <option value="black">Чёрный</option>
+                    <option value="white">Белый</option>
+                    <option value="blue">Синий</option>
+                    <option value="custom">Своя картинка</option>
+                </select>
+            </div>
+            <div class="setting-row" id="chromaBgFileRow" style="display:none;">
+                <label for="chromaBgFile" style="text-align:center; padding:8px; background:#1a1a1a; border:1px solid #333; border-radius:8px; cursor:pointer;">📁 Загрузить фон</label>
+                <input type="file" id="chromaBgFile" accept="image/*" style="display:none;">
+            </div>
+        </div>
+        
+        <div class="panel" id="panel-music">
+            <div class="setting-row">
+                <label for="musicFile" style="text-align:center; padding:10px; background:#1a1a1a; border:1px solid #333; border-radius:8px; cursor:pointer; flex:auto;">📁 Загрузить музыку</label>
+                <input type="file" id="musicFile" accept="audio/*" style="display:none;">
+            </div>
+            <div class="setting-row">
+                <label>Громкость</label>
+                <input type="range" id="musicVolume" min="0" max="100" value="70">
+                <span class="val" id="musicVal">70</span>
+            </div>
+            <div class="setting-row">
+                <label id="musicName" style="color:#888; font-size:11px; text-transform:none; letter-spacing:0;">Не загружена</label>
+            </div>
+            <button class="ctrl-btn secondary" id="playMusicBtn" style="width:100%; height:40px; border-radius:12px; font-size:13px; margin-top:6px;">▶️ Тест-плей</button>
+        </div>
+        
+        <div class="panel" id="panel-export">
+            <div class="setting-row">
+                <label>Скорость</label>
+                <input type="range" id="fpsSlider" min="2" max="30" value="10">
+                <span class="val" id="fpsVal">10</span>
+            </div>
+            <div class="speed-btn-row">
+                <button class="speed-quick-btn" data-fps="2">🐢 2</button>
+                <button class="speed-quick-btn" data-fps="5">5</button>
+                <button class="speed-quick-btn active" data-fps="10">10</button>
+                <button class="speed-quick-btn" data-fps="20">🐇 20</button>
+                <button class="speed-quick-btn" data-fps="30">⚡ 30</button>
+            </div>
+            <div class="setting-row">
+                <label>Длительность</label>
+                <span class="val" id="durationVal" style="width:auto;">0.0с</span>
+            </div>
+            <button class="ctrl-btn secondary" id="exportVideoBtn" style="width:100%; height:44px; border-radius:12px; font-size:13px; margin-bottom:6px;">🎬 Записать видео</button>
+            <button class="ctrl-btn secondary" id="exportGifBtn" style="width:100%; height:44px; border-radius:12px; font-size:13px;">🎞️ Скачать кадры PNG</button>
+        </div>
+        
+        <div class="controls-row">
+            <button class="ctrl-btn secondary" id="undoBtn">↩️</button>
+            <button class="ctrl-btn secondary" id="clearBtn">🗑️</button>
+            <button class="ctrl-btn snap-btn" id="snapBtn">📸</button>
+            <button class="ctrl-btn secondary speed-badge" id="playBtn" data-speed="10">▶️</button>
+            <button class="ctrl-btn secondary" id="saveBtn">💾</button>
+        </div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+
+    <!-- Подсветка экраном -->
+    <div class="screen-light" id="screenLight">
+        <button class="screen-light-off" id="screenLightOff">💡 Выключить подсветку</button>
+    </div>
+
+    <!-- Оверлей быстрой скорости (долгий тап на ▶️) -->
+    <div class="speed-overlay" id="speedOverlay">
+        <div class="speed-overlay-title">⚡ СКОРОСТЬ ВОСПРОИЗВЕДЕНИЯ</div>
+        <div class="speed-overlay-grid">
+            <button class="speed-option" data-fps="2"><span>🐢 Очень медленно</span><span class="fps-val">2 FPS</span></button>
+            <button class="speed-option" data-fps="5"><span>Медленно</span><span class="fps-val">5 FPS</span></button>
+            <button class="speed-option active" data-fps="10"><span>Нормально</span><span class="fps-val">10 FPS</span></button>
+            <button class="speed-option" data-fps="20"><span>🐇 Быстро</span><span class="fps-val">20 FPS</span></button>
+            <button class="speed-option" data-fps="30"><span>⚡ Очень быстро</span><span class="fps-val">30 FPS</span></button>
+        </div>
+        <button class="speed-close" id="speedClose">Отмена</button>
+    </div>
+
+    <div class="modal-backdrop" id="helpModal">
+        <div class="modal">
+            <div class="modal-title">🎬 Стоп-моушен студия</div>
+            <div class="modal-subtitle">Оживи реальность — кадр за кадром</div>
+            
+            <div class="modal-section">
+                <h3>🎯 Основы</h3>
+                <ul class="modal-steps">
+                    <li>Поставь предмет перед камерой</li>
+                    <li>Нажми <b>📸</b> — снимется кадр</li>
+                    <li>Сдвинь предмет → <b>📸</b> снова</li>
+                    <li>И так 20-50 раз</li>
+                    <li>Нажми <b>▶️</b> — увидишь анимацию!</li>
+                </ul>
+            </div>
+            
+            <div class="modal-section">
+                <h3>🔦 Подсветка</h3>
+                <ul class="modal-steps">
+                    <li>Кнопка <b>🔦</b> сверху включает фонарик (если у камеры есть вспышка)</li>
+                    <li>Если вспышки нет — включится подсветка экрана: направь экран на объект</li>
+                    <li>Выключить — тап по кнопке или по «Выключить подсветку»</li>
+                </ul>
+            </div>
+            
+            <div class="modal-section">
+                <h3>⚡ Скорость воспроизведения</h3>
+                <ul class="modal-steps">
+                    <li><b>Короткий тап ▶️</b> — воспроизведение с текущей скоростью</li>
+                    <li><b>Долгий тап ▶️</b> — меню выбора скорости (2, 5, 10, 20, 30 FPS)</li>
+                    <li>Слайдер в <b>💾 Экспорт</b> — тоже меняет скорость</li>
+                    <li>Текущее значение видно в углу экрана</li>
+                </ul>
+            </div>
+            
+            <div class="modal-section">
+                <h3>🙈 Скрыть панели</h3>
+                <p>Кнопка сверху по центру — оставляет только камеру. Тап по экрану вернёт панели.</p>
+            </div>
+            
+            <div class="modal-section">
+                <h3>⛶ Во весь экран</h3>
+                <p>Кнопка в правом верхнем углу — убирает браузерную строку.</p>
+            </div>
+            
+            <div class="modal-section">
+                <h3>📱 Установка на главный экран</h3>
+                <p>Через меню браузера <b>«Добавить на главный экран»</b> — приложение откроется как отдельное.</p>
+            </div>
+            
+            <div class="modal-section">
+                <h3>⏱️ Таймер / 🟢 Хромакей / 🎵 Музыка</h3>
+                <p>Соответствующие вкладки внизу. Хромакей — если снимаешь на зелёном фоне. Таймер — авто-съёмка каждые N секунд.</p>
+            </div>
+            
+            <button class="modal-close" id="helpClose">Понятно, снимаем! 🎬</button>
+        </div>
+    </div>
+
+    <script>
+        const video = document.getElementById('video');
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        const framesStrip = document.getElementById('framesStrip');
+        const frameCountEl = document.getElementById('frameCount');
+        const currentFrameEl = document.getElementById('currentFrame');
+        const timerDisplay = document.getElementById('timerDisplay');
+        const toast = document.getElementById('toast');
+        const helpModal = document.getElementById('helpModal');
+        const helpBtn = document.getElementById('helpBtn');
+        const helpClose = document.getElementById('helpClose');
+        const topbar = document.getElementById('topbar');
+        const bottombar = document.getElementById('bottombar');
+        const hideToggle = document.getElementById('hideToggle');
+        const fullscreenBtn = document.getElementById('fullscreenBtn');
+        const torchBtn = document.getElementById('torchBtn');
+        const screenLight = document.getElementById('screenLight');
+        const screenLightOff = document.getElementById('screenLightOff');
+        const speedIndicator = document.getElementById('speedIndicator');
+        const playBtn = document.getElementById('playBtn');
+        const speedOverlay = document.getElementById('speedOverlay');
+        const speedClose = document.getElementById('speedClose');
+        const fpsSlider = document.getElementById('fpsSlider');
+        const fpsVal = document.getElementById('fpsVal');
+
+        // ==================== СОСТОЯНИЕ ====================
+        let stream = null;
+        let facingMode = 'environment';
+        let animationId = null;
+        
+        let frames = [];
+        let activeFrameIndex = -1;
+        let lastFrameImage = null;
+        
+        let autoTimerEnabled = false;
+        let autoTimerInterval = null;
+        let autoTimerRemaining = 0;
+        
+        let chromaEnabled = false;
+        let chromaColor = { r: 0, g: 255, b: 0 };
+        let chromaThreshold = 60;
+        let chromaBg = 'transparent';
+        let chromaBgImage = null;
+        
+        let audioElement = null;
+        let musicLoaded = false;
+        
+        let isPlaying = false;
+        let playbackTimeoutId = null;
+        
+        let panelsHidden = false;
+        
+        // Фонарик / подсветка
+        let torchEnabled = false;
+        let screenLightActive = false;
+        
+        // ГЛОБАЛЬНЫЙ FPS — влияет и на воспроизведение, и на экспорт
+        let currentFPS = 10;
+        
+        const CAPTURE_WIDTH = 800;
+
+        // ==================== КАМЕРА ====================
+        async function startCamera() {
+            try {
+                stream = await navigator.mediaDevices.getUserMedia({
+                    video: {
+                        facingMode: facingMode,
+                        width: { ideal: 1920 },
+                        height: { ideal: 1080 }
+                    },
+                    audio: false
+                });
+                video.srcObject = stream;
+                await video.play();
+                
+                const vw = video.videoWidth;
+                const vh = video.videoHeight;
+                canvas.width = CAPTURE_WIDTH;
+                canvas.height = Math.round(CAPTURE_WIDTH / (vw / vh));
+                
+                // Фонарик не переживает перезапуск трека — пере-включаем
+                if (torchEnabled) {
+                    try {
+                        await getTorchTrack().applyConstraints({ advanced: [{ torch: true }] });
+                    } catch (e) {
+                        torchEnabled = false;
+                    }
+                }
+                
+                if (animationId) cancelAnimationFrame(animationId);
+                renderLoop();
+            } catch (err) {
+                showToast('❌ Нет камеры. Открой через HTTPS.');
+                console.error(err);
+            }
+        }
+
+        // ==================== РЕНДЕР ====================
+        function renderLoop() {
+            animationId = requestAnimationFrame(renderLoop);
+            if (isPlaying) return;
+            if (video.readyState < 2) return;
+            
+            const w = canvas.width;
+            const h = canvas.height;
+            
+            ctx.drawImage(video, 0, 0, w, h);
+            
+            if (chromaEnabled) applyChroma();
+            
+            if (lastFrameImage) {
+                ctx.globalAlpha = 0.35;
+                ctx.drawImage(lastFrameImage, 0, 0, w, h);
+                ctx.globalAlpha = 1;
+            }
+        }
+
+        // ==================== ХРОМАКЕЙ ====================
+        function applyChroma() {
+            const w = canvas.width;
+            const h = canvas.height;
+            const imageData = ctx.getImageData(0, 0, w, h);
+            const data = imageData.data;
+            
+            const cr = chromaColor.r;
+            const cg = chromaColor.g;
+            const cb = chromaColor.b;
+            const thr = chromaThreshold;
+            
+            for (let i = 0; i < data.length; i += 4) {
+                const dr = data[i] - cr;
+                const dg = data[i + 1] - cg;
+                const db = data[i + 2] - cb;
+                const dist = Math.sqrt(dr * dr + dg * dg + db * db);
+                
+                if (dist < thr) {
+                    if (chromaBg === 'transparent') data[i + 3] = 0;
+                    else if (chromaBg === 'black') { data[i] = 0; data[i + 1] = 0; data[i + 2] = 0; }
+                    else if (chromaBg === 'white') { data[i] = 255; data[i + 1] = 255; data[i + 2] = 255; }
+                    else if (chromaBg === 'blue') { data[i] = 30; data[i + 1] = 80; data[i + 2] = 200; }
+                    else if (chromaBg === 'custom' && chromaBgImage) {
+                        const px = (i / 4) % w;
+                        const py = Math.floor((i / 4) / w);
+                        const bx = Math.floor(px / w * chromaBgImage.width);
+                        const by = Math.floor(py / h * chromaBgImage.height);
+                        const bIdx = (by * chromaBgImage.width + bx) * 4;
+                        data[i] = chromaBgImage.data[bIdx];
+                        data[i + 1] = chromaBgImage.data[bIdx + 1];
+                        data[i + 2] = chromaBgImage.data[bIdx + 2];
+                        data[i + 3] = 255;
+                    }
+                }
+            }
+            ctx.putImageData(imageData, 0, 0);
+        }
+
+        // ==================== СЪЁМКА ====================
+        function captureFrame() {
+            const w = canvas.width;
+            const h = canvas.height;
+            
+            const frameCanvas = document.createElement('canvas');
+            frameCanvas.width = w;
+            frameCanvas.height = h;
+            const fctx = frameCanvas.getContext('2d');
+            
+            fctx.drawImage(video, 0, 0, w, h);
+            
+            if (chromaEnabled) {
+                const imageData = fctx.getImageData(0, 0, w, h);
+                const data = imageData.data;
+                const cr = chromaColor.r, cg = chromaColor.g, cb = chromaColor.b, thr = chromaThreshold;
+                
+                for (let i = 0; i < data.length; i += 4) {
+                    const dr = data[i] - cr, dg = data[i + 1] - cg, db = data[i + 2] - cb;
+                    const dist = Math.sqrt(dr * dr + dg * dg + db * db);
+                    
+                    if (dist < thr) {
+                        if (chromaBg === 'transparent') data[i + 3] = 0;
+                        else if (chromaBg === 'black') { data[i] = 0; data[i + 1] = 0; data[i + 2] = 0; }
+                        else if (chromaBg === 'white') { data[i] = 255; data[i + 1] = 255; data[i + 2] = 255; }
+                        else if (chromaBg === 'blue') { data[i] = 30; data[i + 1] = 80; data[i + 2] = 200; }
+                        else if (chromaBg === 'custom' && chromaBgImage) {
+                            const px = (i / 4) % w;
+                            const py = Math.floor((i / 4) / w);
+                            const bx = Math.floor(px / w * chromaBgImage.width);
+                            const by = Math.floor(py / h * chromaBgImage.height);
+                            const bIdx = (by * chromaBgImage.width + bx) * 4;
+                            data[i] = chromaBgImage.data[bIdx];
+                            data[i + 1] = chromaBgImage.data[bIdx + 1];
+                            data[i + 2] = chromaBgImage.data[bIdx + 2];
+                            data[i + 3] = 255;
+                        }
+                    }
+                }
+                fctx.putImageData(imageData, 0, 0);
+            }
+            
+            const dataUrl = frameCanvas.toDataURL('image/png');
+            
+            frames.push({ canvas: frameCanvas, dataUrl: dataUrl, timestamp: Date.now() });
+            activeFrameIndex = frames.length - 1;
+            lastFrameImage = frameCanvas;
+            
+            updateFramesStrip();
+            updateCounters();
+            
+            if (navigator.vibrate) navigator.vibrate(30);
+            showToast('📸 Кадр ' + frames.length);
+            updateDuration();
+        }
+
+        // ==================== ЛЕНТА ====================
+        function updateFramesStrip() {
+            framesStrip.innerHTML = '';
+            frames.forEach((f, idx) => {
+                const img = document.createElement('img');
+                img.src = f.dataUrl;
+                img.className = 'frame-thumb' + (idx === activeFrameIndex ? ' active' : '');
+                img.onclick = () => {
+                    activeFrameIndex = idx;
+                    lastFrameImage = f.canvas;
+                    updateFramesStrip();
+                    currentFrameEl.textContent = (idx + 1) + '/' + frames.length;
+                };
+                framesStrip.appendChild(img);
+            });
+            framesStrip.scrollLeft = framesStrip.scrollWidth;
+        }
+
+        function updateCounters() {
+            frameCountEl.textContent = frames.length;
+            if (frames.length > 0) {
+                currentFrameEl.textContent = (activeFrameIndex + 1) + '/' + frames.length;
+            } else {
+                currentFrameEl.textContent = '—';
+            }
+        }
+
+        // ==================== ТАЙМЕР ====================
+        function startAutoTimer() {
+            if (autoTimerEnabled) { stopAutoTimer(); return; }
+            autoTimerEnabled = true;
+            document.getElementById('autoTimerBtn').textContent = '⏹️ Остановить';
+            document.getElementById('autoTimerBtn').style.background = '#ff2b2b';
+            document.getElementById('autoTimerBtn').style.color = '#fff';
+            runTimerTick();
+            showToast('⏱️ Авто-съёмка');
+        }
+        
+        function runTimerTick() {
+            const interval = parseInt(document.getElementById('timerInterval').value);
+            autoTimerRemaining = interval;
+            timerDisplay.classList.add('active');
+            updateTimerDisplay();
+            
+            autoTimerInterval = setInterval(() => {
+                autoTimerRemaining--;
+                updateTimerDisplay();
+                if (autoTimerRemaining <= 0) {
+                    captureFrame();
+                    autoTimerRemaining = interval;
+                }
+            }, 1000);
+        }
+        
+        function updateTimerDisplay() { timerDisplay.textContent = autoTimerRemaining + 'с'; }
+        
+        function stopAutoTimer() {
+            autoTimerEnabled = false;
+            clearInterval(autoTimerInterval);
+            timerDisplay.classList.remove('active');
+            document.getElementById('autoTimerBtn').textContent = '▶️ Запустить авто-съёмку';
+            document.getElementById('autoTimerBtn').style.background = '';
+            document.getElementById('autoTimerBtn').style.color = '';
+            showToast('⏱️ Остановлено');
+        }
+
+        // ==================== СКОРОСТЬ ====================
+        function setFPS(fps) {
+            currentFPS = fps;
+            fpsSlider.value = fps;
+            fpsVal.textContent = fps;
+            playBtn.dataset.speed = fps;
+            
+            // Обновляем индикатор
+            let emoji = '🐢';
+            if (fps >= 20) emoji = '🐇';
+            else if (fps >= 10) emoji = '▶️';
+            speedIndicator.textContent = emoji + ' ' + fps + ' FPS';
+            
+            // Обновляем активные кнопки в панели
+            document.querySelectorAll('.speed-quick-btn').forEach(b => {
+                b.classList.toggle('active', parseInt(b.dataset.fps) === fps);
+            });
+            document.querySelectorAll('.speed-option').forEach(b => {
+                b.classList.toggle('active', parseInt(b.dataset.fps) === fps);
+            });
+            
+            updateDuration();
+        }
+
+        // ==================== ФОНАРИК / ПОДСВЕТКА ====================
+        function getTorchTrack() {
+            if (!stream) return null;
+            const tracks = stream.getVideoTracks();
+            return tracks.length ? tracks[0] : null;
+        }
+        
+        async function hasTorchSupport() {
+            const track = getTorchTrack();
+            if (!track) return false;
+            try {
+                const caps = track.getCapabilities ? track.getCapabilities() : {};
+                return !!caps.torch;
+            } catch (e) {
+                return false;
+            }
+        }
+        
+        async function setTorch(on) {
+            const track = getTorchTrack();
+            if (!track) return false;
+            try {
+                await track.applyConstraints({ advanced: [{ torch: on }] });
+                torchEnabled = on;
+                return true;
+            } catch (e) {
+                return false;
+            }
+        }
+        
+        function setScreenLight(on) {
+            screenLightActive = on;
+            screenLight.classList.toggle('show', on);
+            torchBtn.classList.toggle('on', on);
+        }
+        
+        async function toggleLight() {
+            const track = getTorchTrack();
+            if (!track) { showToast('❌ Камера не запущена'); return; }
+            
+            if (await hasTorchSupport()) {
+                // У камеры есть вспышка — включаем настоящий фонарик
+                const ok = await setTorch(!torchEnabled);
+                if (ok) {
+                    torchBtn.classList.toggle('on', torchEnabled);
+                    showToast(torchEnabled ? '🔦 Фонарик включён' : '🔦 Фонарик выключен');
+                    if (navigator.vibrate) navigator.vibrate(30);
+                    return;
+                }
+            }
+            
+            // Фонарика нет (например, фронталка) — подсвечиваем экраном
+            if (screenLightActive) {
+                setScreenLight(false);
+                showToast('💡 Подсветка выключена');
+            } else {
+                setScreenLight(true);
+                showToast('💡 Направь экран на объект и снимай');
+            }
+            if (navigator.vibrate) navigator.vibrate(30);
+        }
+        
+        torchBtn.addEventListener('click', toggleLight);
+        screenLightOff.addEventListener('click', (e) => {
+            e.stopPropagation();
+            setScreenLight(false);
+        });
+
+        // ==================== ВОСПРОИЗВЕДЕНИЕ ====================
+        function playAnimation() {
+            if (frames.length < 2) {
+                showToast('❌ Нужно хотя бы 2 кадра');
+                return;
+            }
+            
+            isPlaying = true;
+            
+            if (animationId) { cancelAnimationFrame(animationId); animationId = null; }
+            
+            const delay = 1000 / currentFPS;
+            let idx = 0;
+            
+            if (audioElement && musicLoaded) {
+                audioElement.currentTime = 0;
+                audioElement.play().catch(() => {});
+            }
+            
+            function tick() {
+                if (!isPlaying) return;
+                
+                const frame = frames[idx];
+                const w = canvas.width;
+                const h = canvas.height;
+                
+                ctx.clearRect(0, 0, w, h);
+                ctx.drawImage(frame.canvas, 0, 0, w, h);
+                currentFrameEl.textContent = (idx + 1) + '/' + frames.length;
+                
+                idx++;
+                if (idx >= frames.length) {
+                    if (isPlaying) { idx = 0; playbackTimeoutId = setTimeout(tick, delay); }
+                } else {
+                    playbackTimeoutId = setTimeout(tick, delay);
+                }
+            }
+            
+            tick();
+            showToast('▶️ ' + currentFPS + ' FPS');
+        }
+        
+        function stopAnimation() {
+            isPlaying = false;
+            clearTimeout(playbackTimeoutId);
+            if (audioElement) audioElement.pause();
+            if (!animationId) renderLoop();
+            showToast('⏹️ Стоп');
+        }
+
+        // ==================== ЭКСПОРТ ВИДЕО ====================
+        async function exportVideo() {
+            if (frames.length < 2) { showToast('❌ Нужно хотя бы 2 кадра'); return; }
+            
+            showToast('🎬 Записываю видео...');
+            
+            const fps = currentFPS;
+            const w = canvas.width;
+            const h = canvas.height;
+            
+            const recCanvas = document.createElement('canvas');
+            recCanvas.width = w;
+            recCanvas.height = h;
+            const recCtx = recCanvas.getContext('2d');
+            recCtx.fillStyle = '#000';
+            recCtx.fillRect(0, 0, w, h);
+            
+            const recStream = recCanvas.captureStream(fps);
+            
+            const mimeTypes = ['video/mp4;codecs=h264', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
+            let mime = '';
+            for (const m of mimeTypes) { if (MediaRecorder.isTypeSupported(m)) { mime = m; break; } }
+            
+            const recorder = new MediaRecorder(recStream, mime ? { mimeType: mime } : {});
+            const chunks = [];
+            
+            recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
+            recorder.onstop = () => {
+                const blob = new Blob(chunks, { type: recorder.mimeType || 'video/webm' });
+                const ext = (recorder.mimeType || '').includes('mp4') ? 'mp4' : 'webm';
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'stopmotion-' + Date.now() + '.' + ext;
+                a.click();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+                showToast('🎬 Сохранено (' + ext.toUpperCase() + ')');
+            };
+            
+            if (audioElement && musicLoaded) {
+                audioElement.currentTime = 0;
+                audioElement.play().catch(() => {});
+            }
+            
+            recorder.start();
+            
+            const delay = 1000 / fps;
+            for (let i = 0; i < frames.length; i++) {
+                recCtx.fillStyle = '#000';
+                recCtx.fillRect(0, 0, w, h);
+                recCtx.drawImage(frames[i].canvas, 0, 0, w, h);
+                await new Promise(r => setTimeout(r, delay));
+            }
+            
+            await new Promise(r => setTimeout(r, 500));
+            recorder.stop();
+            if (audioElement) audioElement.pause();
+        }
+
+        // ==================== ЭКСПОРТ КАДРОВ ====================
+        async function exportFramesZip() {
+            if (frames.length === 0) { showToast('❌ Нет кадров'); return; }
+            showToast('🎞️ Сохраняю кадры...');
+            for (let i = 0; i < frames.length; i++) {
+                const a = document.createElement('a');
+                a.href = frames[i].dataUrl;
+                a.download = `frame-${String(i + 1).padStart(3, '0')}.png`;
+                a.click();
+                await new Promise(r => setTimeout(r, 200));
+            }
+            showToast('💾 Сохранено ' + frames.length + ' кадров');
+        }
+
+        function updateDuration() {
+            const duration = frames.length / currentFPS;
+            document.getElementById('durationVal').textContent = duration.toFixed(1) + 'с';
+        }
+
+        // ==================== СКРЫТИЕ ПАНЕЛЕЙ ====================
+        hideToggle.addEventListener('click', () => {
+            panelsHidden = !panelsHidden;
+            topbar.classList.toggle('hidden', panelsHidden);
+            bottombar.classList.toggle('hidden', panelsHidden);
+            hideToggle.textContent = panelsHidden ? '👁️ Показать панели' : '🙈 Скрыть панели';
+        });
+        
+        document.getElementById('stage').addEventListener('click', (e) => {
+            if (panelsHidden && e.target.id === 'stage') {
+                panelsHidden = false;
+                topbar.classList.remove('hidden');
+                bottombar.classList.remove('hidden');
+                hideToggle.textContent = '🙈 Скрыть панели';
+            }
+        });
+
+        // ==================== FULLSCREEN ====================
+        fullscreenBtn.addEventListener('click', () => {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen?.().catch(() => showToast('❌ Fullscreen не поддерживается'));
+            } else {
+                document.exitFullscreen?.();
+            }
+        });
+
+        // ==================== PWA ====================
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('./service-worker.js')
+                .then(() => console.log('SW зарегистрирован'))
+                .catch((err) => console.log('SW ошибка:', err));
+        }
+
+        // ==================== ВКЛАДКИ ====================
+        document.querySelectorAll('.tab-small').forEach(tab => {
+            tab.addEventListener('click', () => {
+                document.querySelectorAll('.tab-small').forEach(t => t.classList.remove('active'));
+                tab.classList.add('active');
+                document.querySelectorAll('.panel').forEach(p => p.classList.remove('show'));
+                const tabName = tab.dataset.tab;
+                if (tabName !== 'none') document.getElementById('panel-' + tabName).classList.add('show');
+            });
+        });
+
+        // ==================== НАСТРОЙКИ ====================
+        document.getElementById('timerInterval').addEventListener('input', (e) => {
+            document.getElementById('timerVal').textContent = e.target.value + 'с';
+            if (autoTimerEnabled) { clearInterval(autoTimerInterval); runTimerTick(); }
+        });
+        document.getElementById('autoTimerBtn').addEventListener('click', startAutoTimer);
+
+        document.getElementById('chromaEnabled').addEventListener('change', (e) => {
+            chromaEnabled = e.target.checked;
+            document.getElementById('chromaBadge').classList.toggle('hidden', !chromaEnabled);
+        });
+        
+        document.getElementById('chromaColor').addEventListener('input', (e) => {
+            const hex = e.target.value;
+            chromaColor = {
+                r: parseInt(hex.slice(1, 3), 16),
+                g: parseInt(hex.slice(3, 5), 16),
+                b: parseInt(hex.slice(5, 7), 16)
+            };
+        });
+        
+        document.getElementById('chromaThreshold').addEventListener('input', (e) => {
+            chromaThreshold = parseInt(e.target.value);
+            document.getElementById('chromaVal').textContent = chromaThreshold;
+        });
+        
+        document.getElementById('chromaBg').addEventListener('change', (e) => {
+            chromaBg = e.target.value;
+            document.getElementById('chromaBgFileRow').style.display = chromaBg === 'custom' ? 'flex' : 'none';
+        });
+        
+        document.getElementById('chromaBgFile').addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const img = new Image();
+            img.onload = () => {
+                const c = document.createElement('canvas');
+                c.width = img.width; c.height = img.height;
+                const cx = c.getContext('2d');
+                cx.drawImage(img, 0, 0);
+                chromaBgImage = cx.getImageData(0, 0, img.width, img.height);
+                showToast('🟢 Фон загружен');
+            };
+            img.src = URL.createObjectURL(file);
+        });
+
+        document.getElementById('musicFile').addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            if (audioElement) audioElement.pause();
+            audioElement = new Audio(URL.createObjectURL(file));
+            audioElement.loop = true;
+            audioElement.volume = parseInt(document.getElementById('musicVolume').value) / 100;
+            musicLoaded = true;
+            document.getElementById('musicName').textContent = '✓ ' + file.name;
+            document.getElementById('musicBadge').classList.remove('hidden');
+            showToast('🎵 Музыка загружена');
+        });
+        
+        document.getElementById('musicVolume').addEventListener('input', (e) => {
+            const vol = parseInt(e.target.value) / 100;
+            document.getElementById('musicVal').textContent = e.target.value;
+            if (audioElement) audioElement.volume = vol;
+        });
+        
+        document.getElementById('playMusicBtn').addEventListener('click', () => {
+            if (!audioElement) { showToast('❌ Сначала загрузи музыку'); return; }
+            if (audioElement.paused) {
+                audioElement.play();
+                document.getElementById('playMusicBtn').textContent = '⏸️ Пауза';
+            } else {
+                audioElement.pause();
+                document.getElementById('playMusicBtn').textContent = '▶️ Тест-плей';
+            }
+        });
+
+        // Слайдер FPS
+        fpsSlider.addEventListener('input', (e) => setFPS(parseInt(e.target.value)));
+        
+        // Быстрые кнопки
+        document.querySelectorAll('.speed-quick-btn').forEach(btn => {
+            btn.addEventListener('click', () => setFPS(parseInt(btn.dataset.fps)));
+        });
+
+        // ==================== КНОПКА ВОСПРОИЗВЕДЕНИЯ (тап + долгий тап) ====================
+        let longPressTimer = null;
+        let wasLongPress = false;
+        
+        playBtn.addEventListener('touchstart', (e) => {
+            wasLongPress = false;
+            longPressTimer = setTimeout(() => {
+                wasLongPress = true;
+                speedOverlay.classList.add('show');
+                if (navigator.vibrate) navigator.vibrate(30);
+            }, 500);
+        });
+        
+        playBtn.addEventListener('touchend', (e) => {
+            clearTimeout(longPressTimer);
+            if (!wasLongPress) {
+                // Короткий тап
+                if (isPlaying) stopAnimation();
+                else playAnimation();
+            }
+        });
+        
+        playBtn.addEventListener('touchcancel', () => clearTimeout(longPressTimer));
+        
+        // Для мыши (десктоп)
+        playBtn.addEventListener('click', (e) => {
+            if (e.pointerType === 'mouse') {
+                if (isPlaying) stopAnimation();
+                else playAnimation();
+            }
+        });
+        
+        // Выбор скорости в оверлее
+        document.querySelectorAll('.speed-option').forEach(btn => {
+            btn.addEventListener('click', () => {
+                setFPS(parseInt(btn.dataset.fps));
+                speedOverlay.classList.remove('show');
+                showToast('⚡ Скорость: ' + currentFPS + ' FPS');
+            });
+        });
+        
+        speedClose.addEventListener('click', () => {
+            speedOverlay.classList.remove('show');
+        });
+        
+        speedOverlay.addEventListener('click', (e) => {
+            if (e.target === speedOverlay) speedOverlay.classList.remove('show');
+        });
+
+        // ==================== ЭКСПОРТ ====================
+        document.getElementById('exportVideoBtn').addEventListener('click', exportVideo);
+        document.getElementById('exportGifBtn').addEventListener('click', exportFramesZip);
+
+        document.getElementById('snapBtn').addEventListener('click', () => {
+            if (navigator.vibrate) navigator.vibrate(30);
+            captureFrame();
+        });
+        
+        document.getElementById('undoBtn').addEventListener('click', () => {
+            if (frames.length === 0) return;
+            frames.pop();
+            activeFrameIndex = frames.length - 1;
+            lastFrameImage = frames.length > 0 ? frames[frames.length - 1].canvas : null;
+            updateFramesStrip();
+            updateCounters();
+            updateDuration();
+            showToast('↩️ Удалён кадр');
+        });
+        
+        document.getElementById('clearBtn').addEventListener('click', () => {
+            if (frames.length === 0) return;
+            if (!confirm('Удалить все кадры?')) return;
+            frames = [];
+            lastFrameImage = null;
+            activeFrameIndex = -1;
+            updateFramesStrip();
+            updateCounters();
+            updateDuration();
+            showToast('🗑️ Очищено');
+        });
+        
+        document.getElementById('saveBtn').addEventListener('click', () => {
+            canvas.toBlob(blob => {
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'frame-' + Date.now() + '.png';
+                a.click();
+                URL.revokeObjectURL(url);
+                showToast('💾 Кадр сохранён');
+            }, 'image/png');
+        });
+
+        // ==================== ИНСТРУКЦИЯ ====================
+        function openHelp() { helpModal.classList.add('show'); }
+        function closeHelp() {
+            helpModal.classList.remove('show');
+            localStorage.setItem('stopmotion_help_shown', '1');
+        }
+        helpBtn.addEventListener('click', openHelp);
+        helpClose.addEventListener('click', closeHelp);
+        helpModal.addEventListener('click', (e) => {
+            if (e.target === helpModal) closeHelp();
+        });
+
+        // ==================== УТИЛИТЫ ====================
+        let toastTimer;
+        function showToast(msg) {
+            toast.textContent = msg;
+            toast.classList.add('show');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => toast.classList.remove('show'), 1800);
+        }
+
+        // ==================== СТАРТ ====================
+        startCamera();
+        setFPS(10);
+        
+        if (!localStorage.getItem('stopmotion_help_shown')) {
+            setTimeout(openHelp, 500);
+        }
+    </script>
+</body>
+</html>
