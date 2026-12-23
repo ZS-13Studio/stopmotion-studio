@@ -16,6 +16,7 @@
             margin: 0; padding: 0; overflow: hidden;
             height: 100vh; display: flex; flex-direction: column;
             user-select: none;
+            position: relative;
         }
         
         .topbar {
@@ -37,15 +38,16 @@
         
         .topbar-btns { display: flex; gap: 6px; }
         
-        .help-btn, .fullscreen-btn, .torch-btn {
+        .help-btn, .fullscreen-btn, .torch-btn, .switch-btn {
             width: 30px; height: 30px; border-radius: 50%;
             border: 1px solid #ff8c2b; background: rgba(255,140,43,0.15);
             color: #ff8c2b; font-size: 14px; font-weight: 700;
             cursor: pointer; font-family: inherit;
             display: flex; align-items: center; justify-content: center;
         }
-        .help-btn:active, .fullscreen-btn:active, .torch-btn:active { transform: scale(0.9); }
+        .help-btn:active, .fullscreen-btn:active, .torch-btn:active, .switch-btn:active { transform: scale(0.9); }
         .torch-btn.on { background: #ff8c2b; color: #000; box-shadow: 0 0 12px #ff8c2b; }
+        .switch-btn.switching { opacity: 0.4; pointer-events: none; }
         
         .stage {
             flex: 1; position: relative;
@@ -98,6 +100,19 @@
             font-family: monospace; font-size: 12px; font-weight: 700; color: #ff8c2b;
             z-index: 5;
         }
+        
+        /* Плавающая кнопка съёмки — видна только при скрытых панелях */
+        .floating-snap {
+            position: absolute; bottom: 70px; left: 50%;
+            transform: translateX(-50%);
+            width: 72px; height: 72px; border-radius: 50%;
+            border: 3px solid #ff8c2b; background: rgba(0,0,0,0.6);
+            color: #fff; font-size: 30px;
+            display: none; align-items: center; justify-content: center;
+            cursor: pointer; z-index: 16; font-family: inherit;
+        }
+        .floating-snap.show { display: flex; }
+        .floating-snap:active { transform: translateX(-50%) scale(0.9); }
         
         .bottombar {
             padding: 8px 10px 12px;
@@ -327,6 +342,34 @@
             cursor: pointer; font-family: inherit;
         }
         .screen-light-off:active { transform: translateX(-50%) scale(0.95); }
+        
+        /* ГОРИЗАОНТАЛЬНЫЙ РЕЖИМ: сцена слева, панели справа */
+        @media (orientation: landscape) and (min-width: 480px) {
+            body { flex-direction: row; }
+            .topbar {
+                position: absolute; top: 0; left: 0; right: 0;
+                border-bottom: 1px solid #1a1a1a;
+                background: linear-gradient(180deg, rgba(0,0,0,0.85), rgba(0,0,0,0));
+            }
+            .topbar.hidden { transform: translateY(-100%); }
+            .stage { flex: 1; padding-top: 44px; }
+            .bottombar {
+                width: 300px; max-width: 36%; min-width: 260px;
+                max-height: 100%;
+                border-top: none; border-left: 1px solid #1a1a1a;
+                display: flex; flex-direction: column;
+            }
+            .bottombar.hidden {
+                top: 0; bottom: 0; left: auto; right: 0;
+                transform: translateX(100%);
+            }
+            .hide-toggle {
+                top: 56px;
+            }
+            .toast {
+                bottom: auto; top: 60px;
+            }
+        }
     </style>
 </head>
 <body>
@@ -335,6 +378,7 @@
         <div class="stats"><span>Кадров: <b id="frameCount">0</b></span></div>
         <div class="topbar-btns">
             <button class="torch-btn" id="torchBtn">🔦</button>
+            <button class="switch-btn" id="switchBtn">🔄</button>
             <button class="fullscreen-btn" id="fullscreenBtn">⛶</button>
             <button class="help-btn" id="helpBtn">?</button>
         </div>
@@ -345,6 +389,8 @@
         <canvas id="canvas"></canvas>
         
         <button class="hide-toggle" id="hideToggle">🙈 Скрыть панели</button>
+        
+        <button class="floating-snap" id="floatingSnap">📸</button>
         
         <div class="overlay-info">
             <div class="info-badge green hidden" id="chromaBadge">🟢 Хромакей</div>
@@ -490,11 +536,17 @@
             </div>
             
             <div class="modal-section">
+                <h3>🔄 Переключение камеры</h3>
+                <ul class="modal-steps">
+                    <li>Кнопка <b>🔄</b> сверху меняет фронт/тыл</li>
+                </ul>
+            </div>
+            
+            <div class="modal-section">
                 <h3>🔦 Подсветка</h3>
                 <ul class="modal-steps">
-                    <li>Кнопка <b>🔦</b> сверху включает фонарик (если у камеры есть вспышка)</li>
+                    <li>Кнопка <b>🔦</b> включает фонарик (если у камеры есть вспышка)</li>
                     <li>Если вспышки нет — включится подсветка экрана: направь экран на объект</li>
-                    <li>Выключить — тап по кнопке или по «Выключить подсветку»</li>
                 </ul>
             </div>
             
@@ -504,18 +556,17 @@
                     <li><b>Короткий тап ▶️</b> — воспроизведение с текущей скоростью</li>
                     <li><b>Долгий тап ▶️</b> — меню выбора скорости (2, 5, 10, 20, 30 FPS)</li>
                     <li>Слайдер в <b>💾 Экспорт</b> — тоже меняет скорость</li>
-                    <li>Текущее значение видно в углу экрана</li>
                 </ul>
             </div>
             
             <div class="modal-section">
                 <h3>🙈 Скрыть панели</h3>
-                <p>Кнопка сверху по центру — оставляет только камеру. Тап по экрану вернёт панели.</p>
+                <p>Кнопка сверху по центру — остаётся только камера и кнопка 📸 снизу. Тап по экрану вернёт панели.</p>
             </div>
             
             <div class="modal-section">
-                <h3>⛶ Во весь экран</h3>
-                <p>Кнопка в правом верхнем углу — убирает браузерную строку.</p>
+                <h3>🌍 Горизонтальный режим</h3>
+                <p>Переверни телефон — сцена развернётся, а панели переедут в боковую колонку справа.</p>
             </div>
             
             <div class="modal-section">
@@ -549,8 +600,10 @@
         const hideToggle = document.getElementById('hideToggle');
         const fullscreenBtn = document.getElementById('fullscreenBtn');
         const torchBtn = document.getElementById('torchBtn');
+        const switchBtn = document.getElementById('switchBtn');
         const screenLight = document.getElementById('screenLight');
         const screenLightOff = document.getElementById('screenLightOff');
+        const floatingSnap = document.getElementById('floatingSnap');
         const speedIndicator = document.getElementById('speedIndicator');
         const playBtn = document.getElementById('playBtn');
         const speedOverlay = document.getElementById('speedOverlay');
@@ -619,6 +672,7 @@
                         await getTorchTrack().applyConstraints({ advanced: [{ torch: true }] });
                     } catch (e) {
                         torchEnabled = false;
+                        torchBtn.classList.remove('on');
                     }
                 }
                 
@@ -628,6 +682,31 @@
                 showToast('❌ Нет камеры. Открой через HTTPS.');
                 console.error(err);
             }
+        }
+        
+        // ==================== ПЕРЕКЛЮЧЕНИЕ КАМЕРЫ ====================
+        async function switchCamera() {
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                showToast('❌ Камера не поддерживается');
+                return;
+            }
+            switchBtn.classList.add('switching');
+            
+            facingMode = facingMode === 'environment' ? 'user' : 'environment';
+            
+            // Останавливаем старый стрим
+            if (stream) stream.getTracks().forEach(t => t.stop());
+            video.srcObject = null;
+            if (animationId) { cancelAnimationFrame(animationId); animationId = null; }
+            
+            // Фонарик на фронталке не существует — сбрасываем
+            torchEnabled = false;
+            torchBtn.classList.remove('on');
+            
+            await startCamera();
+            
+            switchBtn.classList.remove('switching');
+            showToast(facingMode === 'user' ? '🤳 Фронтальная камера' : '📷 Основная камера');
         }
 
         // ==================== РЕНДЕР ====================
@@ -639,7 +718,16 @@
             const w = canvas.width;
             const h = canvas.height;
             
-            ctx.drawImage(video, 0, 0, w, h);
+            // Фронталку зеркалим, как в обычной камере
+            if (facingMode === 'user') {
+                ctx.save();
+                ctx.translate(w, 0);
+                ctx.scale(-1, 1);
+                ctx.drawImage(video, 0, 0, w, h);
+                ctx.restore();
+            } else {
+                ctx.drawImage(video, 0, 0, w, h);
+            }
             
             if (chromaEnabled) applyChroma();
             
@@ -699,7 +787,15 @@
             frameCanvas.height = h;
             const fctx = frameCanvas.getContext('2d');
             
-            fctx.drawImage(video, 0, 0, w, h);
+            if (facingMode === 'user') {
+                fctx.save();
+                fctx.translate(w, 0);
+                fctx.scale(-1, 1);
+                fctx.drawImage(video, 0, 0, w, h);
+                fctx.restore();
+            } else {
+                fctx.drawImage(video, 0, 0, w, h);
+            }
             
             if (chromaEnabled) {
                 const imageData = fctx.getImageData(0, 0, w, h);
@@ -902,6 +998,8 @@
             e.stopPropagation();
             setScreenLight(false);
         });
+        
+        switchBtn.addEventListener('click', switchCamera);
 
         // ==================== ВОСПРОИЗВЕДЕНИЕ ====================
         function playAnimation() {
@@ -1036,6 +1134,7 @@
             panelsHidden = !panelsHidden;
             topbar.classList.toggle('hidden', panelsHidden);
             bottombar.classList.toggle('hidden', panelsHidden);
+            floatingSnap.classList.toggle('show', panelsHidden);
             hideToggle.textContent = panelsHidden ? '👁️ Показать панели' : '🙈 Скрыть панели';
         });
         
@@ -1044,8 +1143,16 @@
                 panelsHidden = false;
                 topbar.classList.remove('hidden');
                 bottombar.classList.remove('hidden');
+                floatingSnap.classList.remove('show');
                 hideToggle.textContent = '🙈 Скрыть панели';
             }
+        });
+        
+        // Плавающая кнопка съёмки (видна при скрытых панелях)
+        floatingSnap.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (navigator.vibrate) navigator.vibrate(30);
+            captureFrame();
         });
 
         // ==================== FULLSCREEN ====================
